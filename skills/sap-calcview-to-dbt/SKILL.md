@@ -3,7 +3,7 @@ name: sap-calcview-to-dbt
 description: Parse SAP HANA Graphical Calculation View XML (calculation.xml / .hdbcalculationview exported from HANA Studio) into an intermediate representation and a full inventory — node list, data sources, column-level lineage, expressions, variables/input parameters, and unsupported/manual items — and generate Snowflake SQL (one CTE per node) from it, as the first steps of reproducing SAP BW/HANA calculation-view logic as dbt models on Snowflake. Use when the user provides or mentions a calculation view XML, asks what a calculation view contains or depends on, wants it converted to SQL/dbt, or plans a HANA/BW to Snowflake+dbt migration. All processing is local and deterministic; never upload calculation view XML to external converter services.
 license: MIT
 metadata:
-  version: "0.7.3"
+  version: "0.7.4"
 ---
 
 # SAP Calculation View → dbt（棚卸し）
@@ -49,14 +49,14 @@ HANA Studio等から抜いた Graphical Calculation View の XML を、Snowflake
    - `expressions.csv` — 式の一覧（使用関数・未知関数・参照変数・変換可否）
    - `variables.csv` — 変数/入力パラメータ（型・必須・デフォルト・使用箇所）
    - `unsupported.md` — 手作業対象（制限メジャー、階層、通貨換算、未知関数、SCRIPT_BASED等）
-   - `ir.json` — 中間表現。後段のSQL生成はこれを入力にする
+   - `ir.json` — 中間表現（変換器が内部で使う表現のダンプ。後段の生成器はXMLを直接読むので、このファイル自体は入力にしない）
 4. **報告する。** 次の観点で短くまとめる。
    - ノード構成（種別ごとの件数）と最終ノード
    - リネージ解決率。ただし終端が `constant`（定数マッピング）/ `calculated`（計算列）のものは「辿れない」のではなく、それが正しい終端である旨を添える
    - 式の自動化候補率と、未知関数があればその一覧
    - 未対応・手作業アイテムの一覧（件数だけでなく中身）
    - 入力パラメータと、その使用箇所
-5. **SQLを生成する。**
+5. **（任意）フラットSQLを生成する。** dbtプロジェクト生成（手順6）の前提ではない。手順6はXMLから直接生成する。フラットSQLは、JinjaなしでそのままSnowflakeで実行できる形が必要なとき（BW側との突合の下調べ、変換ロジック自体の切り分け、dbtを使わない案件）にだけ使う。
 
    ```bash
    python3 <このスキルのフォルダ>/scripts/calcview_to_sql.py <XMLファイル or フォルダ> --out <出力先> [--mapping mapping.csv]
