@@ -40,6 +40,11 @@ git clone https://github.com/jinya-tonai/sap-calcview-to-dbt
 cp -r sap-calcview-to-dbt/skills/sap-calcview-to-dbt ~/.claude/skills/
 ```
 
+[Agensi](https://www.agensi.io/skills/sap-calculation-view-to-dbt-converter)
+にも「SAP Calculation View to dbt Converter」として掲載しています。
+MCP 対応エージェント（Claude、ChatGPT、Cursor など）を接続すれば、
+clone なしでそのまま使えます。
+
 ## 使い方
 
 Claude Code では、スラッシュコマンドで起動して Calculation View の

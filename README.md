@@ -40,6 +40,10 @@ git clone https://github.com/jinya-tonai/sap-calcview-to-dbt
 cp -r sap-calcview-to-dbt/skills/sap-calcview-to-dbt ~/.claude/skills/
 ```
 
+Also listed on [Agensi](https://www.agensi.io/skills/sap-calculation-view-to-dbt-converter)
+as "SAP Calculation View to dbt Converter" — connect any MCP-compatible
+agent (Claude, ChatGPT, Cursor, …) and use it without cloning.
+
 ## Usage
 
 In Claude Code, invoke the skill with a slash command and point it at
