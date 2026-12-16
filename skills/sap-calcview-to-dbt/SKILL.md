@@ -3,12 +3,14 @@ name: sap-calcview-to-dbt
 description: Parse SAP HANA Graphical Calculation View XML (calculation.xml / .hdbcalculationview exported from HANA Studio) into an intermediate representation and a full inventory — node list, data sources, column-level lineage, expressions, variables/input parameters, and unsupported/manual items — and generate Snowflake SQL (one CTE per node) from it, as the first steps of reproducing SAP BW/HANA calculation-view logic as dbt models on Snowflake. Use when the user provides or mentions a calculation view XML, asks what a calculation view contains or depends on, wants it converted to SQL/dbt, or plans a HANA/BW to Snowflake+dbt migration. All processing is local and deterministic; never upload calculation view XML to external converter services.
 license: MIT
 metadata:
-  version: "0.7.6"
+  version: "0.7.7"
 ---
 
 # SAP Calculation View → dbt（棚卸し）
 
 HANA Studio等から抜いた Graphical Calculation View の XML を、Snowflake + dbt へ再現するためのスキル。パース＋棚卸し＋SQL生成＋dbtプロジェクト生成まで対応する。
+
+> **English summary:** This skill parses SAP HANA graphical calculation view XML (`.hdbcalculationview` / `calculation.xml` exported from HANA Studio) and produces (1) a full inventory — nodes, data sources, column-level lineage, expressions, input parameters, and unsupported/manual items, (2) Snowflake SQL with one CTE per node, and (3) a ready-to-run dbt project (staging / intermediate / marts, sources, key tests) for SAP BW/HANA → Snowflake migration. All processing is local and deterministic (Python standard library only, no network calls); client XML is never uploaded to external services, and anything unconvertible is reported in `unsupported.md` / `ISSUES.md` instead of being silently dropped. The instructions below are in Japanese; the workflow, scripts, and output formats are language-independent.
 
 ## 原則
 

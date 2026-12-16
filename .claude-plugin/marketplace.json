@@ -8,7 +8,7 @@
       "description": "SAP Calculation View to dbt Converter: convert SAP HANA graphical calculation view XML into a full inventory, Snowflake SQL, and a ready-to-run dbt project for SAP BW/HANA to Snowflake migration — locally and deterministically.",
       "name": "sap-calcview-to-dbt",
       "source": "./",
-      "version": "0.7.6",
+      "version": "0.7.7",
       "displayName": "SAP Calculation View to dbt Converter"
     }
   ]
