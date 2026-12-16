@@ -1,12 +1,29 @@
-# sap-calcview-to-dbt
+# SAP Calculation View to dbt Converter
+
+**sap-calcview-to-dbt** — convert SAP HANA graphical calculation views
+into Snowflake SQL and dbt models, locally and deterministically.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![GitHub stars](https://img.shields.io/github/stars/jinya-tonai/sap-calcview-to-dbt?style=social)](https://github.com/jinya-tonai/sap-calcview-to-dbt)
 
 **English** | [日本語](README.ja.md)
 
-A Claude Code skill that parses **SAP HANA Graphical Calculation View** XML
-(`calculation.xml` / `.hdbcalculationview`, as exported from HANA Studio)
-into an intermediate representation and a complete inventory — the first
-step of reproducing SAP BW/HANA calculation-view logic as **dbt models on
-Snowflake**.
+A Claude Code skill (also installable as a plugin) that parses **SAP
+HANA Graphical Calculation View** XML (`calculation.xml` /
+`.hdbcalculationview`, as exported from HANA Studio) into a complete
+pre-migration inventory — nodes, data sources, column-level lineage,
+expressions, input parameters, and unsupported items — then generates
+**Snowflake SQL** (one CTE per node) and a **ready-to-run dbt project**
+(staging / intermediate / marts, sources, and key tests). Built for
+**SAP BW/HANA → Snowflake migration** projects where calculation-view
+logic has to be reproduced as dbt models.
+
+> **Validated on a real migration corpus:** 186 production calculation
+> views parsed 186/186, 99.5% of expressions auto-translated, and 586
+> dbt models generated (186 marts / 113 staging / 287 intermediate)
+> with 0 dangling `ref()`s. Anything that cannot be converted is
+> reported as a TODO — never silently dropped.
 
 ## Why
 
@@ -18,10 +35,24 @@ Snowflake**.
   variables, unsupported items) mechanically, so humans only review.
 - Anything the parser cannot handle is **never silently dropped**: it is
   reported in `unsupported.md` and preserved in the IR.
+- Conversion is **deterministic and template-based** — the same XML
+  always produces the same output, so migration decisions live in
+  reviewable files (mapping table, project profile, inventory), not in
+  an AI's one-off answer.
 
 Design: [skills/sap-calcview-to-dbt/references/hanacv2sql-reproduction-spec.md](skills/sap-calcview-to-dbt/references/hanacv2sql-reproduction-spec.md)
 (a reproduction spec of the HANACV2SQL conversion pipeline, adapted to a
 TROCCO → Snowflake → dbt stack).
+
+## How it compares
+
+| | sap-calcview-to-dbt | Typical SaaS converters |
+|---|---|---|
+| Where your XML goes | **Never leaves your machine** | Uploaded to a vendor cloud |
+| Conversion method | Deterministic templates (same input → same output) | AI-generated, varies per run |
+| Output | Inventory + Snowflake SQL + **full dbt project** | SQL files |
+| Unsupported logic | Listed in `unsupported.md` / `ISSUES.md` with counts | Often dropped or left implicit |
+| Cost | Free, MIT, Python stdlib only | Per-conversion credits / subscription |
 
 ## Install
 
@@ -143,6 +174,47 @@ Expected summaries and generated SQL snapshots are in
 python3 skills/sap-calcview-to-dbt/scripts/calcview_parser.py skills/sap-calcview-to-dbt/examples --out output
 python3 skills/sap-calcview-to-dbt/scripts/calcview_to_sql.py skills/sap-calcview-to-dbt/examples --out output_sql
 ```
+
+## FAQ
+
+### How do I convert a SAP HANA calculation view to Snowflake SQL?
+
+Export the view's XML from HANA Studio (open the calculation view and
+save its XML definition as `calculation.xml`, or use the
+`.hdbcalculationview` file from your HANA project), then run
+`calcview_to_sql.py` on it — or ask Claude Code with this skill
+installed. You get Snowflake SQL with one CTE per node, plus an
+inventory of everything the view depends on.
+
+### Does my calculation.xml get uploaded anywhere?
+
+No. All parsing and generation is local Python (standard library
+only). The skill's first design rule is that client XML never leaves
+the machine — that is the point of this tool versus SaaS converters.
+
+### Can I use it for a SAP BW / BW/4HANA to Snowflake migration?
+
+Yes — that is the primary use case. Point the parser at a folder of
+exported calculation views to get a pre-migration inventory of the
+whole estate (dependencies, lineage, expression coverage, manual
+items), then generate dbt models per view and reconcile against BW
+output. It covers the calculation-view layer; BW transformations,
+ABAP routines, and BEx queries are out of scope.
+
+### What does the generated dbt project look like?
+
+Sources from your mapping table, a passthrough staging model per
+landed table, intermediate models split out of large views, and one
+mart per calculation view, wired with `ref()` / `source()` and key
+tests derived from `key="true"` attributes. Layer names and landing
+schemas come from a project profile you control.
+
+### Which calculation views are supported?
+
+Graphical (TREE_BASED) calculation views. Script-based views are
+detected and inventoried but their procedural logic needs manual
+review. Restricted measures, hierarchies, and currency conversion are
+flagged as manual items rather than approximated.
 
 ## Repository layout
 

@@ -1,17 +1,1 @@
-{
-  "name": "sap-calcview-to-dbt",
-  "version": "0.7.4",
-  "description": "Parse SAP HANA Graphical Calculation View XML into an inventory and Snowflake SQL, and generate a dbt project — locally and deterministically, without uploading client XML to external services.",
-  "author": {
-    "name": "jinya-tonai"
-  },
-  "license": "MIT",
-  "keywords": [
-    "sap",
-    "hana",
-    "calculation-view",
-    "dbt",
-    "snowflake",
-    "bw"
-  ]
-}
+{"author":{"name":"jinya-tonai"},"description":"Convert SAP HANA graphical calculation views (.hdbcalculationview XML) into Snowflake SQL and dbt projects for SAP BW/HANA to Snowflake migration — full inventory, column lineage, locally and deterministically, without uploading client XML to external services.","homepage":"https://www.agensi.io/skills/sap-calculation-view-to-dbt-converter","keywords":["sap","sap-hana","sap-bw","bw4hana","hana","calculation-view","hdbcalculationview","dbt","snowflake","migration","data-engineering","analytics-engineering","lineage"],"license":"MIT","name":"sap-calcview-to-dbt","version":"0.7.5"}
