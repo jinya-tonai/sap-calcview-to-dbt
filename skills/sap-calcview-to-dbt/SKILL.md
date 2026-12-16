@@ -3,7 +3,7 @@ name: sap-calcview-to-dbt
 description: Parse SAP HANA Graphical Calculation View XML (calculation.xml / .hdbcalculationview exported from HANA Studio) into an intermediate representation and a full inventory — node list, data sources, column-level lineage, expressions, variables/input parameters, and unsupported/manual items — and generate Snowflake SQL (one CTE per node) from it, as the first steps of reproducing SAP BW/HANA calculation-view logic as dbt models on Snowflake. Use when the user provides or mentions a calculation view XML, asks what a calculation view contains or depends on, wants it converted to SQL/dbt, or plans a HANA/BW to Snowflake+dbt migration. All processing is local and deterministic; never upload calculation view XML to external converter services.
 license: MIT
 metadata:
-  version: "0.7.5"
+  version: "0.7.6"
 ---
 
 # SAP Calculation View → dbt（棚卸し）
@@ -12,7 +12,7 @@ HANA Studio等から抜いた Graphical Calculation View の XML を、Snowflake
 
 ## 原則
 
-- **ローカル完結。** クライアントの calculation.xml を外部SaaS（HANACV2SQL等）にアップロードしない。変換可否の判断材料が要る場合も、XMLそのものではなく構造の要約だけを扱う。
+- **ローカル完結。** クライアントの calculation.xml を外部SaaS（HANACV2SQL等）にアップロードしない。変換可否の判断材料が要る場合も、XMLそのものではなく構造の要約だけを扱う。同梱スクリプトは Python 標準ライブラリのみで、ネットワーク通信は一切行わず、読み書きはローカルファイルのみ（Scripts are Python standard-library only, make no network calls, and read/write only local files the user points them at）。
 - **決定的処理。** パーサはテンプレート変換のみで、LLMに構造解釈をさせない。
 - **黙って落とさない。** 変換できない要素・解決できない参照は `unsupported.md` と IR の `extras` に必ず残す。
 - **データ型の正は着地側。** HANA側の宣言ではなく、TROCCO等で着地した側（CDS OData `$metadata` 等）を正とする（詳細は `references/` の再現仕様 §4）。

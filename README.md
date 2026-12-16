@@ -63,6 +63,13 @@ As a Claude Code plugin — this repository is its own marketplace:
 /plugin install sap-calcview-to-dbt@sap-calcview-to-dbt
 ```
 
+Or with the skills CLI (also listed on
+[skills.sh](https://www.skills.sh/jinya-tonai/sap-calcview-to-dbt/sap-calcview-to-dbt)):
+
+```bash
+npx skills add jinya-tonai/sap-calcview-to-dbt
+```
+
 Or as a standalone skill — clone the repository and copy the skill
 folder into your Claude Code skills directory:
 

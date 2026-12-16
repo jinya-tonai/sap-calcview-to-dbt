@@ -62,6 +62,12 @@ Claude Code プラグインとして（このリポジトリ自体がマーケ�
 /plugin install sap-calcview-to-dbt@sap-calcview-to-dbt
 ```
 
+skills CLI でも導入できます（[skills.sh](https://www.skills.sh/jinya-tonai/sap-calcview-to-dbt/sap-calcview-to-dbt) にも掲載）:
+
+```bash
+npx skills add jinya-tonai/sap-calcview-to-dbt
+```
+
 スキル単体でも使えます。リポジトリを clone して、スキルフォルダを
 Claude Code のスキルディレクトリにコピーしてください。
 
