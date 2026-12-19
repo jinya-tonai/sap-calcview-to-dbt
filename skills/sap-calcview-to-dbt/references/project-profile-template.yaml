@@ -21,16 +21,27 @@ landing:
   database: "RAW"     # dummy: Snowflake database where source tables land
   raw_schema: "SAP"   # dummy: schema for landed SAP tables (mapping.csv)
   table_naming: same  # same | prefixed | lower_snake
+  source_name: sap_raw  # dbt source name; staging models are stg_<source_name>__<table>
+  loaded_at_field: ""   # e.g. _loaded_at; when set, _sources.yml gets a
+                        # freshness block with the thresholds below
+  freshness_warn_hours: 24
+  freshness_error_hours: 48
 
 view_references:
   # Calculation views used as data sources of other views:
   connect_to: models  # models (converted dbt models) | landed_tables
 
 dbt_layers:
+  # schema / materialized are optional per layer (defaults: schema = dir,
+  # materialized = view for staging/intermediate, table for marts)
   staging:     { dir: staging,      prefix: stg_ }
   intermediate: { dir: intermediate, prefix: int_ }
   marts:       { dir: marts,        prefix: "" }
   sources_yml: models/_sources.yml
+  group: calcview_generated   # dbt group all generated models belong to
+  group_owner: data-engineering
+  contracts: ""   # enforced: mart yml gets contract.enforced when every
+                  # column type is known from the XML (spec 11.3)
 
 layer_split:
   # What becomes an intermediate model, what stays a CTE, what is a mart.

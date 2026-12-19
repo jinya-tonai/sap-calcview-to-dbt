@@ -102,6 +102,26 @@ def find_formula(elem: ET.Element) -> str | None:
     return None
 
 
+def decode_cardinality(raw: str | None) -> tuple[str | None, str | None]:
+    """Join cardinality -> (left, right), each '1' or 'N' (or None).
+
+    XS classic exports encode it as C<left>_<right> on the JoinView
+    element (e.g. CN_1 = left N, right 1; C1_N = 1:N; CN_N = N:N),
+    newer tools may write it plainly as 'N:1' / '1..N'. Anything
+    unrecognised returns (None, None) and the raw value is kept.
+    """
+    if not raw:
+        return None, None
+    s = raw.strip().upper()
+    m = re.fullmatch(r"C([1N])_([1N])", s)
+    if m:
+        return m.group(1), m.group(2)
+    m = re.fullmatch(r"([1N])\s*(?::|\.\.)\s*([1N])", s)
+    if m:
+        return m.group(1), m.group(2)
+    return None, None
+
+
 def slugify(text: str) -> str:
     base = text.rsplit("::", 1)[-1]
     return re.sub(r"[^A-Za-z0-9_]+", "_", base).strip("_") or "view"
@@ -226,9 +246,14 @@ def parse_node(node_elem: ET.Element) -> dict:
 
     join_attrs = [ja.attrib.get("name") for ja in children(node_elem, "joinAttribute")]
     if node["type"] == "JoinView" or join_attrs:
+        card_raw = node_elem.attrib.get("cardinality")
+        card_left, card_right = decode_cardinality(card_raw)
         node["join"] = {
             "joinType": node_elem.attrib.get("joinType"),
             "joinAttributes": join_attrs,
+            "cardinality": card_raw,
+            "cardinalityLeft": card_left,
+            "cardinalityRight": card_right,
         }
 
     if node["type"] == "UnionView":
@@ -270,6 +295,7 @@ def parse_logical_model(root: ET.Element) -> dict | None:
             model["attributes"].append({
                 "id": a.attrib.get("id"),
                 "key": a.attrib.get("key") == "true",
+                "dataType": a.attrib.get("dataType"),
                 "order": a.attrib.get("order"),
                 "keyMapping": ({"columnObjectName": ref_id(km.attrib.get("columnObjectName")),
                                 "columnName": km.attrib.get("columnName")} if km is not None else None),
@@ -394,6 +420,15 @@ def detect_unsupported(ir: dict, root_text_names: set[str],
         if node["join"] and (node["join"].get("joinType") or "") in ("text", "temporal"):
             items.append({"item": f"{node['join']['joinType']} join", "where": node["id"],
                           "reason": "Language/validity semantics are case-specific (spec 9)"})
+        if node["join"] and node["join"].get("cardinalityRight") == "N":
+            items.append({"item": "Join fanout risk (cardinality "
+                                  f"{node['join'].get('cardinality')})",
+                          "where": node["id"],
+                          "reason": "Right side of the join is N: one left row "
+                                    "can match many right rows, so measures can "
+                                    "be duplicated. Verify against source data; "
+                                    "cardinality is a modelling assertion, not "
+                                    "proof (spec 5.2)"})
     lm = ir["logicalModel"] or {}
     for rm in lm.get("restrictedMeasures", []):
         items.append({"item": "Restricted measure", "where": f"logicalModel.{rm['id']}",
@@ -446,14 +481,19 @@ def process(path: Path, out_root: Path) -> dict:
 
     write_csv(inv / "nodes.csv",
               ["node_id", "type", "inputs", "output_columns", "has_filter",
-               "calculated_columns", "join_type", "join_attributes"],
+               "calculated_columns", "join_type", "join_attributes",
+               "join_cardinality", "join_cardinality_left",
+               "join_cardinality_right"],
               [{"node_id": n["id"], "type": n["type"],
                 "inputs": "|".join(i["node"] or "" for i in n["inputs"]),
                 "output_columns": len(n["viewAttributes"]),
                 "has_filter": bool(n["filter"]),
                 "calculated_columns": len(n["calculatedAttributes"]),
                 "join_type": (n["join"] or {}).get("joinType") or "",
-                "join_attributes": "|".join((n["join"] or {}).get("joinAttributes") or [])}
+                "join_attributes": "|".join((n["join"] or {}).get("joinAttributes") or []),
+                "join_cardinality": (n["join"] or {}).get("cardinality") or "",
+                "join_cardinality_left": (n["join"] or {}).get("cardinalityLeft") or "",
+                "join_cardinality_right": (n["join"] or {}).get("cardinalityRight") or ""}
                for n in ir["nodes"]])
 
     write_csv(inv / "datasources.csv",

@@ -5,12 +5,20 @@ Generates a dbt project skeleton from one or more calculation view XMLs:
 
   models/
     _sources.yml                 landed tables (from the mapping table)
-    staging/stg_<table>.sql      one passthrough model per landed table
+    _groups.yml                  the group all generated models join
+    staging/stg_<source>__<table>.sql
+                                 one staging model per landed table
+                                 (source CTE -> renamed CTE)
     intermediate/int_<cv>__<node>.sql
                                  nodes split out of large views
                                  (project profile layer_split rules)
     marts/<cv>.sql               final model per view (logicalModel)
-    marts/_marts.yml             descriptions + key tests
+    <model>.yml                  one schema yml per model (staging /
+                                 intermediate / marts), next to its .sql:
+                                 columns, descriptions, key tests and
+                                 join tests (cardinality / referential,
+                                 severity warn). Sources keep _sources.yml
+                                 only.
 
 Layer names, prefixes, the landing database/schema and the split rules
 come from project_profile.yaml (see references/project-profile-template
@@ -136,6 +144,22 @@ class DbtGenerator(Generator):
         self.wiring = wiring
         self.external = external
         self.prefixes = prefixes
+        self.imports: dict[str, str] = {}
+
+    def _import(self, model_name: str) -> str:
+        """Register an import CTE (dbt style guide: all ref() calls
+        live in import CTEs at the top of the file) and return the
+        CTE name to reference from node SQL."""
+        self.imports.setdefault(
+            model_name, "{{ ref('" + model_name + "') }}")
+        return model_name
+
+    def _import_ctes(self) -> list[str]:
+        out = []
+        for name, expr in self.imports.items():
+            out.append(f"-- import: {name}\n{name} as (\n"
+                       f"    select *\n    from {expr}\n)")
+        return out
 
     def ref(self, input_id: str) -> str:
         if input_id in self.nodes:
@@ -143,7 +167,7 @@ class DbtGenerator(Generator):
                 name = (self.prefixes["int"]
                         + snake(self.ir["scenario"]["id"])
                         + "__" + snake(input_id))
-                return "{{ ref('" + name + "') }}"
+                return self._import(name)
             return qident(snake(input_id))
         kind = self.wiring.get(input_id)
         if kind is None:
@@ -154,7 +178,7 @@ class DbtGenerator(Generator):
             return qident(snake((ds or {}).get("resourceUri") or input_id))
         sort, target = kind
         if sort in ("stg", "model"):
-            return "{{ ref('" + target + "') }}"
+            return self._import(target)
         return target  # pre-quoted placeholder
 
     def header(self, model_name: str, extra: str = "") -> list[str]:
@@ -172,12 +196,17 @@ class DbtGenerator(Generator):
 
     def mart_sql(self, model_name: str) -> tuple[str, list[str]]:
         self.todos = []
+        self.imports = {}
         final = self.final_select()
-        head = self.header(model_name)
-        if self.todos:
-            head.append(f"-- TODO items: {len(self.todos)}")
-            head += [f"-- TODO {t}" for t in self.todos]
         if self.external or not self.nodes:
+            head = self.header(model_name)
+            if self.todos:
+                head.append(f"-- TODO items: {len(self.todos)}")
+                head += [f"-- TODO {t}" for t in self.todos]
+            if self.imports:
+                return ("\n".join(head) + "\n\nwith\n"
+                        + ",\n\n".join(self._import_ctes())
+                        + "\n\n" + final + "\n"), self.todos
             return "\n".join(head) + "\n\n" + final + "\n", self.todos
         ctes = []
         for node in self.topo_order():
@@ -190,11 +219,13 @@ class DbtGenerator(Generator):
         if self.todos:
             head.append(f"-- TODO items: {len(self.todos)}")
             head += [f"-- TODO {t}" for t in self.todos]
-        return ("\n".join(head) + "\n\nwith\n" + ",\n\n".join(ctes)
+        all_ctes = self._import_ctes() + ctes
+        return ("\n".join(head) + "\n\nwith\n" + ",\n\n".join(all_ctes)
                 + "\n\n" + final + "\n"), self.todos
 
     def int_sql(self, node: dict, model_name: str) -> tuple[str, list[str]]:
         self.todos = []
+        self.imports = {}
         body = self.node_sql(node)
         head = self.header(model_name,
                            f"-- intermediate model for node {node['id']} "
@@ -202,6 +233,10 @@ class DbtGenerator(Generator):
         if self.todos:
             head.append(f"-- TODO items: {len(self.todos)}")
             head += [f"-- TODO {t}" for t in self.todos]
+        if self.imports:
+            return ("\n".join(head) + "\n\nwith\n"
+                    + ",\n\n".join(self._import_ctes())
+                    + "\n\n" + body + "\n"), self.todos
         return "\n".join(head) + "\n\n" + body + "\n", self.todos
 
 
@@ -228,6 +263,136 @@ def yaml_quote(text: str) -> str:
     return "'" + str(text).replace("'", "''") + "'"
 
 
+# SAP standard field logical names (English). Most calculation-view
+# columns are SAP standard fields, so their logical name is known
+# without the XML saying so; used as the column description in the
+# generated yml. Unknown fields stay blank — never guessed.
+SAP_FIELD_NAMES = {
+    # general / admin
+    "MANDT": "Client", "SPRAS": "Language Key", "LANGU": "Language Key",
+    "ERDAT": "Created On", "ERZET": "Creation Time",
+    "ERNAM": "Created By", "AEDAT": "Changed On", "AENAM": "Changed By",
+    "UNAME": "User Name", "SYDAT": "System Date", "WAERS": "Currency Key",
+    "MEINS": "Base Unit of Measure", "NAME1": "Name 1",
+    "LAND1": "Country Key", "BUKRS": "Company Code",
+    "GJAHR": "Fiscal Year", "MONAT": "Fiscal Period",
+    "PERIO": "Fiscal Period", "POPER": "Posting Period",
+    "CALDAY": "Calendar Day", "CALMONTH": "Calendar Month",
+    "CALYEAR": "Calendar Year", "CALWEEK": "Calendar Week",
+    "CALQUART": "Calendar Quarter", "FISCPER": "Fiscal Period (BW)",
+    "FISCYEAR": "Fiscal Year (BW)", "FISCVARNT": "Fiscal Year Variant",
+    "KOKRS": "Controlling Area", "KOSTL": "Cost Center",
+    "PRCTR": "Profit Center", "SEGMENT": "Segment",
+    "GSBER": "Business Area", "WERKS": "Plant", "LGORT": "Storage Location",
+    "MATNR": "Material Number", "MAKTX": "Material Description",
+    "MATKL": "Material Group", "MTART": "Material Type",
+    "CHARG": "Batch Number", "BWKEY": "Valuation Area",
+    "BISMT": "Old Material Number", "NORMT": "Industry Standard Description",
+    "EXTWG": "External Material Group", "BSTME": "Order Unit",
+    "XCHPF": "Batch Management Requirement Indicator",
+    "KTOPL": "Chart of Accounts", "RYEAR": "Fiscal Year",
+    "RLDNR": "Ledger in General Ledger Accounting",
+    "AWTYP": "Reference Procedure", "YEAR": "Calendar Year",
+    "MONTH": "Calendar Month", "BRAND": "Brand",
+    # SD
+    "VBELN": "Sales Document Number", "POSNR": "Item Number",
+    "VBELV": "Originating Document Number", "VBTYP": "SD Document Category",
+    "AUART": "Sales Document Type", "VKORG": "Sales Organization",
+    "VTWEG": "Distribution Channel", "SPART": "Division",
+    "VKBUR": "Sales Office", "VKGRP": "Sales Group",
+    "KUNNR": "Customer Number", "KUNAG": "Sold-To Party",
+    "KUNWE": "Ship-To Party", "KUNRE": "Bill-To Party",
+    "LIFNR": "Vendor Number", "PERNR": "Personnel Number",
+    "BSTNK": "Customer Purchase Order Number",
+    "AUDAT": "Document Date", "VDATU": "Requested Delivery Date",
+    "LFDAT": "Delivery Date", "WADAT": "Goods Issue Date",
+    "FKDAT": "Billing Date", "NETWR": "Net Value", "BRGEW": "Gross Weight",
+    "NTGEW": "Net Weight", "GEWEI": "Weight Unit", "VOLUM": "Volume",
+    "VOLEH": "Volume Unit", "MENGE": "Quantity", "LFIMG": "Delivery Quantity",
+    "KWMENG": "Order Quantity", "VRKME": "Sales Unit",
+    "FKIMG": "Billing Quantity", "FKMEN": "Billing Quantity",
+    "MWSBP": "Tax Amount", "KZWI1": "Subtotal 1",
+    "ABGRU": "Rejection Reason", "LIFSK": "Delivery Block",
+    "FAKSK": "Billing Block", "GBSTK": "Overall Status",
+    "LFSTK": "Delivery Status", "FKSTK": "Billing Status",
+    "SPEDN": "Shipping Point", "VSTEL": "Shipping Point",
+    "ROUTE": "Route", "INCO1": "Incoterms Part 1",
+    "ZTERM": "Terms of Payment Key", "SALESORDERID": "Sales Order ID",
+    # MM / purchasing
+    "EBELN": "Purchase Order Number", "EBELP": "Purchase Order Item",
+    "BSART": "Purchasing Document Type", "EKORG": "Purchasing Organization",
+    "EKGRP": "Purchasing Group", "BEDAT": "Purchasing Document Date",
+    "BANFN": "Purchase Requisition Number", "BNFPO": "Requisition Item",
+    "EINDT": "Delivery Date (PO)", "NETPR": "Net Price",
+    "PEINH": "Price Unit", "BPRME": "Order Price Unit",
+    "ELIKZ": "Delivery Completed Indicator", "EREKZ": "Final Invoice Indicator",
+    "BWART": "Movement Type", "MBLNR": "Material Document Number",
+    "MJAHR": "Material Document Year", "ZEILE": "Material Document Item",
+    "SHKZG": "Debit/Credit Indicator", "DMBTR": "Amount in Local Currency",
+    "WRBTR": "Amount in Document Currency",
+    # FI
+    "BELNR": "Accounting Document Number", "BLART": "Document Type",
+    "BLDAT": "Document Date", "BUDAT": "Posting Date",
+    "CPUDT": "Entry Date", "CPUTM": "Entry Time",
+    "USNAM": "Entered By", "TCODE": "Transaction Code",
+    "XBLNR": "Reference Document Number", "BKTXT": "Document Header Text",
+    "SGTXT": "Item Text", "HKONT": "General Ledger Account",
+    "SAKNR": "G/L Account Number", "KTOKK": "Vendor Account Group",
+    "KTOKD": "Customer Account Group", "BSCHL": "Posting Key",
+    "BUZEI": "Line Item Number", "ZUONR": "Assignment Number",
+    "HWBAS": "Local Currency Amount", "SKFBT": "Cash Discount Base",
+    "WSKTO": "Cash Discount Amount", "ZFBDT": "Baseline Date",
+    "ZBD1T": "Cash Discount Days 1", "AUGBL": "Clearing Document",
+    "AUGDT": "Clearing Date", "AUFNR": "Order Number",
+    "PSPID": "Project Definition", "POSID": "WBS Element",
+    "ANLN1": "Asset Number", "ANLN2": "Asset Subnumber",
+    "KSTAR": "Cost Element", "LTEXT": "Long Text",
+    "KTEXT": "Description", "STEXT": "Object Name",
+}
+
+
+def logical_name(column: str) -> str | None:
+    """English logical name for a SAP standard field, else None.
+
+    Calculation views often prefix columns with the source table
+    (MARA_MATNR, T001_WAERS, M_TIME_DIMENSION_CALMONTH), so leading
+    segments are stripped progressively until a known field matches.
+    """
+    name = (column or "").upper()
+    if name in SAP_FIELD_NAMES:
+        return SAP_FIELD_NAMES[name]
+    parts = name.split("_")
+    for i in range(1, len(parts)):
+        cand = "_".join(parts[i:])
+        if cand in SAP_FIELD_NAMES:
+            return SAP_FIELD_NAMES[cand]
+    return None
+
+
+# HANA -> Snowflake data types for yml data_type (spec 11.3). The
+# landing side stays authoritative (spec 4); this only documents the
+# type the XML declares, mapped to the closest Snowflake type.
+HANA_TO_SF_TYPE = {
+    "TINYINT": "smallint", "SMALLINT": "smallint", "INTEGER": "integer",
+    "INT": "integer", "BIGINT": "bigint", "DECIMAL": "number",
+    "NUMERIC": "number", "SMALLDECIMAL": "number", "REAL": "float",
+    "FLOAT": "double", "DOUBLE": "double", "DATE": "date",
+    "TIME": "time", "TIMESTAMP": "timestamp_ntz",
+    "SECONDDATE": "timestamp_ntz", "BOOLEAN": "boolean",
+    "NVARCHAR": "varchar", "VARCHAR": "varchar", "ALPHANUM": "varchar",
+    "CHAR": "varchar", "NCHAR": "varchar", "SHORTTEXT": "varchar",
+    "TEXT": "varchar", "CLOB": "varchar", "NCLOB": "varchar",
+    "BLOB": "binary", "VARBINARY": "binary",
+}
+
+
+def sf_type(hana_type: str | None) -> str | None:
+    if not hana_type:
+        return None
+    base = re.split(r"[(\s]", str(hana_type).strip().upper())[0]
+    return HANA_TO_SF_TYPE.get(base)
+
+
 def build_project(files: list[Path], out: Path, mapping_rows: dict,
                   profile: dict, profile_given: bool) -> dict:
     layers = profile["dbt_layers"]
@@ -243,13 +408,20 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
     view_ids = {ir["scenario"]["id"] for ir in irs}
     mart_name = {vid: prefixes["mart"] + snake(vid) for vid in view_ids}
 
-    # staging models: one per distinct landed table
+    # staging models: one per distinct landed table, named
+    # stg_<source>__<table> (dbt style guide, spec 11.3)
+    source_name = str(landing.get("source_name") or "sap_raw")
+    stg_prefix = prefixes["stg"] + snake(source_name) + "__"
+
+    def stg_name(table: str) -> str:
+        return stg_prefix + snake(table)
+
     stg_for_table: dict[str, str] = {}
     for row in mapping_rows.values():
         table = unquote(row.get("sf_table", ""))
         if not table or row.get("kind") == "view_in_corpus":
             continue
-        name = prefixes["stg"] + snake(table)
+        name = stg_name(table)
         if name in stg_for_table and stg_for_table[name] != table:
             name = name + "_2"
         stg_for_table[name] = table
@@ -274,9 +446,9 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
                 if table in view_ids and connect_models:
                     wiring[d["id"]] = ("model", mart_name[table])
                 else:
-                    wiring[d["id"]] = ("stg", prefixes["stg"] + snake(table))
+                    wiring[d["id"]] = ("stg", stg_name(table))
             elif table:
-                wiring[d["id"]] = ("stg", prefixes["stg"] + snake(table))
+                wiring[d["id"]] = ("stg", stg_name(table))
         return wiring
 
     models_dir = out / "models"
@@ -294,10 +466,20 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
     src_path = out / src_rel
     src_path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["version: 2", "", "sources:",
-             "  - name: sap_raw",
+             f"  - name: {source_name}",
+             "    description: 'Landed SAP tables (generated by "
+             "sap-calcview-to-dbt)'",
              f"    database: {landing.get('database', '')}",
-             f"    schema: {landing.get('raw_schema', '')}",
-             "    tables:"]
+             f"    schema: {landing.get('raw_schema', '')}"]
+    loaded_at = landing.get("loaded_at_field")
+    if loaded_at:
+        warn_h = landing.get("freshness_warn_hours", 24)
+        err_h = landing.get("freshness_error_hours", 48)
+        lines += [f"    loaded_at_field: {loaded_at}",
+                  "    freshness:",
+                  f"      warn_after: {{count: {warn_h}, period: hour}}",
+                  f"      error_after: {{count: {err_h}, period: hour}}"]
+    lines.append("    tables:")
     for name in sorted(stg_for_table):
         table = stg_for_table[name]
         lines.append(f"      - name: {yaml_quote(table)}")
@@ -306,18 +488,109 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
             lines.append(f"        identifier: {yaml_quote(quoted)}")
     src_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # staging models
+    # staging models: dbt style-guide shape — source CTE, then a
+    # renamed CTE (the one place renames / casts / client filter go)
     for name, table in sorted(stg_for_table.items()):
         body = (f"-- {name}.sql\n"
                 "-- generated by sap-calcview-to-dbt (staging: "
                 "passthrough;\n-- renames / type fixes / client filter "
-                "belong here, spec 10.1)\n\n"
-                "select *\nfrom {{ source('sap_raw', "
-                + yaml_quote(table) + ") }}\n")
+                "belong in the renamed CTE, spec 10.1)\n\n"
+                "with\n"
+                "source as (\n"
+                "    select *\n"
+                "    from {{ source('" + source_name + "', "
+                + yaml_quote(table) + ") }}\n"
+                "),\n\n"
+                "renamed as (\n"
+                "    select *\n"
+                "    from source\n"
+                ")\n\n"
+                "select *\nfrom renamed\n")
         (stg_dir / f"{name}.sql").write_text(body, encoding="utf-8")
 
+    # Per-model schema yml registry (v0.9.0): every generated model
+    # (staging / intermediate / mart) gets its own <model>.yml next to
+    # its .sql, holding its columns and tests. Sources stay in
+    # _sources.yml only (no per-source yml).
+    # model -> {"dir", "description", "columns": {col: {"tests", "notes"}},
+    #           "column_order": [...], "comments": [...]}
+    model_yml: dict[str, dict] = {}
+    join_tests_unresolved = 0
+    join_tests_placed = 0
+
+    def _dir_for_model(name_):
+        if name_ in stg_for_table:
+            return stg_dir
+        if name_ in mart_name.values():
+            return mart_dir
+        return int_dir
+
+    group_name = str(profile.get("dbt_layers", {}).get(
+        "group", "calcview_generated"))
+
+    def _access_for(name_):
+        return "public" if name_ in mart_name.values() else "private"
+
+    def _yml_entry(name_, dir_=None, description=""):
+        e = model_yml.setdefault(name_, {
+            "dir": dir_ or _dir_for_model(name_),
+            "description": "", "columns": {}, "column_order": [],
+            "comments": [], "access": _access_for(name_),
+            "group": group_name})
+        if description and not e["description"]:
+            e["description"] = description
+        return e
+
+    def _yml_column(entry, col, data_type=None, description=None):
+        if col not in entry["columns"]:
+            entry["columns"][col] = {"tests": [], "notes": [],
+                                     "data_type": None,
+                                     "description": ""}
+            entry["column_order"].append(col)
+        c = entry["columns"][col]
+        if data_type and not c["data_type"]:
+            c["data_type"] = data_type
+        desc = description or logical_name(col)
+        if desc and not c["description"]:
+            c["description"] = desc
+        return c
+
+    def _add_join_test(model, column, test, note):
+        nonlocal join_tests_placed
+        col = _yml_column(_yml_entry(model), column)
+        if test not in col["tests"]:
+            col["tests"].append(test)
+            join_tests_placed += 1
+        if note and note not in col["notes"]:
+            col["notes"].append(note)
+
+    # staging entries (columns unknown — passthrough; only columns
+    # that carry a join test are listed, which dbt allows)
+    for sname, stable in sorted(stg_for_table.items()):
+        _yml_entry(sname, stg_dir,
+                   f"Staging passthrough for {stable} "
+                   f"(source {source_name}.{stable})")
+
+    def _join_col(node, input_id, ja):
+        for inp in node["inputs"]:
+            if inp["node"] == input_id:
+                for m in inp["mappings"]:
+                    if m["target"] == ja:
+                        return (m["source"] or ja).rsplit(".", 1)[-1]
+        return ja
+
+    def _model_for(ir_, input_id, external_, wiring_):
+        if input_id in {n["id"] for n in ir_["nodes"]}:
+            if input_id in external_:
+                return (prefixes["int"] + snake(ir_["scenario"]["id"])
+                        + "__" + snake(input_id))
+            return None  # CTE inside the mart model; not testable directly
+        kind = wiring_.get(input_id)
+        if kind and kind[0] in ("stg", "model"):
+            return kind[1]
+        return None
+
     # marts + intermediates
-    marts_yml = ["version: 2", "", "models:"]
     total_int = 0
     issues_by_view: dict[str, list[tuple[str, str]]] = {}
     for ir in irs:
@@ -327,8 +600,61 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
         split = threshold is not None and len(ir["nodes"]) > threshold \
             and sc["type"] != "SCRIPT_BASED"
         external = {n["id"] for n in ir["nodes"]} if split else set()
-        gen = DbtGenerator(ir, wiring_for(ir), external, prefixes)
+        wiring = wiring_for(ir)
+        gen = DbtGenerator(ir, wiring, external, prefixes)
+        # collect join tests for this view; tests that cannot be
+        # placed on a model become TODOs (ISSUES.md), never a file
+        pending_todos: list[str] = []
+        for node in ir["nodes"]:
+            join = node.get("join") or {}
+            jas = join.get("joinAttributes") or []
+            if not jas or len(node["inputs"]) != 2:
+                continue
+            if len(jas) != 1:
+                join_tests_unresolved += 1
+                pending_todos.append(
+                    f"{node['id']}: composite join key {jas}; join test "
+                    "not generated — use a unique_combination_of_columns "
+                    "test manually (spec 11.2)")
+                continue
+            ja = jas[0]
+            left_in, right_in = node["inputs"][0], node["inputs"][1]
+            lmodel = _model_for(ir, left_in["node"], external, wiring)
+            rmodel = _model_for(ir, right_in["node"], external, wiring)
+            lcol = _join_col(node, left_in["node"], ja)
+            rcol = _join_col(node, right_in["node"], ja)
+            src = f"{vid}.{node['id']} (cardinality {join.get('cardinality') or 'n/a'})"
+            if join.get("cardinalityRight") == "1" and rmodel:
+                _add_join_test(rmodel, rcol,
+                               {"type": "unique", "severity": "warn"},
+                               f"right side is 1 in {src}: join key must "
+                               "be unique (severity warn: cardinality is a "
+                               "modelling assertion, spec 11.2)")
+            if join.get("cardinalityLeft") == "1" and lmodel:
+                _add_join_test(lmodel, lcol,
+                               {"type": "unique", "severity": "warn"},
+                               f"left side is 1 in {src}: join key must "
+                               "be unique (severity warn: cardinality is a "
+                               "modelling assertion, spec 11.2)")
+            if (join.get("joinType") or "").lower() == "referential" \
+                    and lmodel and rmodel:
+                _add_join_test(lmodel, lcol,
+                               {"type": "relationships", "to": rmodel,
+                                "field": rcol, "severity": "warn"},
+                               f"referential join in {src} assumes every "
+                               "left key exists on the right (severity "
+                               "warn, spec 11.2)")
+            if (join.get("cardinality") or
+                    (join.get("joinType") or "").lower() == "referential") \
+                    and not (lmodel and rmodel):
+                join_tests_unresolved += 1
+                pending_todos.append(
+                    f"{node['id']}: join test could not be placed on a "
+                    "model (a join input is a CTE or unmapped); split "
+                    "the view to intermediate models or add the test "
+                    "manually (spec 11.2)")
         sql, todos = gen.mart_sql(name)
+        todos = todos + pending_todos
         (mart_dir / f"{name}.sql").write_text(sql, encoding="utf-8")
         int_models = []
         if split:
@@ -339,6 +665,16 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
                 (int_dir / f"{iname}.sql").write_text(isql, encoding="utf-8")
                 int_models.append(iname)
                 todos = todos + [f"{iname}: {t}" for t in itodos]
+                ientry = _yml_entry(
+                    iname, int_dir,
+                    f"Intermediate model for node {node['id']} "
+                    f"({node['type']}) of {vid}")
+                for va in node["viewAttributes"]:
+                    _yml_column(ientry, va["id"],
+                                data_type=sf_type(va.get("dataType")))
+                for ca in node["calculatedAttributes"]:
+                    _yml_column(ientry, ca["id"],
+                                data_type=sf_type(ca.get("dataType")))
             total_int += len(int_models)
         report["views"].append({"view": vid, "model": name,
                                 "nodes": len(ir["nodes"]),
@@ -346,25 +682,119 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
                                 "todoItems": len(todos)})
         issues_by_view[vid] = [(categorize(t), t, None) for t in todos
                                if categorize(t) != "未知の関数"]
-        # marts yml entry with key tests
+        # mart's own per-model yml: logicalModel columns + key tests
         lm = ir["logicalModel"] or {}
         keys = [a["id"] for a in lm.get("attributes", []) if a.get("key")]
         desc = (sc.get("description") or vid).replace("\n", " ")
-        marts_yml.append(f"  - name: {name}")
-        marts_yml.append(f"    description: {yaml_quote(desc)}")
+        mentry = _yml_entry(name, mart_dir, desc)
+        for group in ("attributes", "calculatedAttributes",
+                      "baseMeasures", "calculatedMeasures"):
+            for item in lm.get(group, []):
+                _yml_column(mentry, item["id"],
+                            data_type=sf_type(item.get("dataType")))
         if len(keys) == 1:
-            marts_yml += ["    columns:",
-                          f"      - name: {yaml_quote(keys[0])}",
-                          "        tests:", "          - unique",
-                          "          - not_null"]
+            kcol = _yml_column(mentry, keys[0])
+            # key tests (error severity) come first and supersede a
+            # cardinality-derived unique at warn severity
+            rest = [t for t in kcol["tests"]
+                    if t.get("type") not in ("unique", "not_null")]
+            kcol["tests"] = [{"type": "unique"}, {"type": "not_null"}] + rest
         elif len(keys) > 1:
-            marts_yml.append(
-                f"    # composite key {keys}: add a "
-                "unique_combination_of_columns test manually")
-    (mart_dir / "_marts.yml").write_text("\n".join(marts_yml) + "\n",
-                                         encoding="utf-8")
+            # composite key: dbt_utils test (packages.yml ships it)
+            first = _yml_column(mentry, keys[0])
+            combo = {"type": "dbt_utils.unique_combination_of_columns",
+                     "combination": keys}
+            if combo not in first["tests"]:
+                first["tests"].append(combo)
+            note = (f"composite key {keys}: uniqueness is tested by "
+                    "dbt_utils.unique_combination_of_columns on "
+                    f"{keys[0]} (spec 11.3)")
+            if note not in mentry["comments"]:
+                mentry["comments"].append(note)
+        # model contract: only when the profile asks for it AND every
+        # column's type is known (enforced contracts need data_type)
+        contracts_on = str(profile.get("dbt_layers", {}).get(
+            "contracts", "")).lower() in ("true", "yes", "enforced")
+        if contracts_on and mentry["column_order"] and all(
+                mentry["columns"][c]["data_type"]
+                for c in mentry["column_order"]):
+            mentry["contract"] = True
 
-    # dbt_project.yml
+    # Write one schema yml per model (v0.9.0), next to its .sql.
+    def _render_test(t):
+        """One dbt test as a list of yml lines (without the '- ' of
+        the first line; the caller adds list markers/indentation)."""
+        if t["type"] == "relationships":
+            lines = ["relationships:",
+                     f"    to: ref('{t['to']}')",
+                     f"    field: {yaml_quote(t['field'])}"]
+        elif t["type"] == "dbt_utils.unique_combination_of_columns":
+            lines = ["dbt_utils.unique_combination_of_columns:",
+                     "    combination_of_columns:"]
+            lines += [f"      - {c}" for c in t["combination"]]
+        else:
+            lines = [t["type"] + (":" if t.get("severity") else "")]
+        if t.get("severity"):
+            lines += ["    config:", f"      severity: {t['severity']}"]
+        return lines
+
+    for mname, entry in sorted(model_yml.items()):
+        lines = ["version: 2", "", "models:", f"  - name: {mname}"]
+        if entry["description"]:
+            lines.append(f"    description: "
+                         f"{yaml_quote(entry['description'])}")
+        lines.append(f"    access: {entry['access']}")
+        lines.append(f"    group: {entry['group']}")
+        if entry.get("contract"):
+            lines += ["    config:", "      contract:",
+                      "        enforced: true"]
+        for comment in entry["comments"]:
+            lines.append(f"    # {comment}")
+        if entry["column_order"]:
+            lines.append("    columns:")
+            for col_name in entry["column_order"]:
+                col = entry["columns"][col_name]
+                for note in col["notes"]:
+                    lines.append(f"      # {note}")
+                lines.append(f"      - name: {yaml_quote(col_name)}")
+                if col.get("data_type"):
+                    lines.append(f"        data_type: {col['data_type']}")
+                if col.get("description"):
+                    lines.append(
+                        f"        description: "
+                        f"{yaml_quote(col['description'])}")
+                if col["tests"]:
+                    lines.append("        tests:")
+                    for t in col["tests"]:
+                        block = _render_test(t)
+                        lines.append(f"          - {block[0]}")
+                        for cont in block[1:]:
+                            lines.append(f"          {cont}")
+        (entry["dir"] / f"{mname}.yml").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8")
+
+    # _groups.yml: the group every generated model belongs to
+    owner = str(profile.get("dbt_layers", {}).get(
+        "group_owner", "data-engineering"))
+    (models_dir / "_groups.yml").write_text(
+        "version: 2\n\ngroups:\n"
+        f"  - name: {group_name}\n"
+        f"    owner: {{name: {yaml_quote(owner)}}}\n",
+        encoding="utf-8")
+    report["modelYmlFiles"] = len(model_yml)
+    report["joinTestsPlaced"] = join_tests_placed
+    report["joinTestsUnresolved"] = join_tests_unresolved
+
+    # dbt_project.yml: folder-level config only (style guide);
+    # +schema keeps each layer in its own warehouse schema (spec 11.3)
+    def _layer_schema(key, default_mat):
+        lay = layers[key]
+        return lay.get("schema") or lay["dir"], \
+            lay.get("materialized") or default_mat
+
+    stg_schema, stg_mat = _layer_schema("staging", "view")
+    int_schema, int_mat = _layer_schema("intermediate", "view")
+    mart_schema, mart_mat = _layer_schema("marts", "table")
     proj = ["name: 'sap_calcview_repro'", "version: '1.0.0'",
             "config-version: 2", "",
             "profile: 'sap_calcview_repro'", "",
@@ -372,12 +802,38 @@ def build_project(files: list[Path], out: Path, mapping_rows: dict,
             "models:",
             "  sap_calcview_repro:",
             f"    {layers['staging']['dir']}:",
-            "      +materialized: view",
+            f"      +materialized: {stg_mat}",
+            f"      +schema: {stg_schema}",
             f"    {layers['intermediate']['dir']}:",
-            "      +materialized: view",
+            f"      +materialized: {int_mat}",
+            f"      +schema: {int_schema}",
             f"    {layers['marts']['dir']}:",
-            "      +materialized: table", ""]
+            f"      +materialized: {mart_mat}",
+            f"      +schema: {mart_schema}", ""]
     (out / "dbt_project.yml").write_text("\n".join(proj), encoding="utf-8")
+
+    # packages.yml: dbt_utils backs the composite-key test (spec 11.3)
+    (out / "packages.yml").write_text(
+        "packages:\n  - package: dbt-labs/dbt_utils\n"
+        "    version: [\">=1.0.0\", \"<2.0.0\"]\n", encoding="utf-8")
+
+    # .sqlfluff matching the generator's own style (spec 11.3)
+    (out / ".sqlfluff").write_text(
+        "[sqlfluff]\n"
+        "dialect = snowflake\n"
+        "templater = jinja\n"
+        "max_line_length = 80\n\n"
+        "[sqlfluff:indentation]\n"
+        "indent_unit = space\n"
+        "tab_space_size = 4\n\n"
+        "[sqlfluff:rules:capitalisation.keywords]\n"
+        "capitalisation_policy = lower\n\n"
+        "[sqlfluff:rules:capitalisation.functions]\n"
+        "capitalisation_policy = lower\n\n"
+        "[sqlfluff:rules:capitalisation.literals]\n"
+        "capitalisation_policy = lower\n", encoding="utf-8")
+    report["projectFiles"] = ["dbt_project.yml", "packages.yml",
+                              ".sqlfluff", "models/_groups.yml"]
     report["intermediateModels"] = total_int
     report["totalTodos"] = sum(v["todoItems"] for v in report["views"])
 
@@ -469,7 +925,8 @@ def categorize(todo: str) -> str:
         return "SCRIPT_BASED"
     if "restricted measure" in t:
         return "制限メジャー"
-    if "approximated as left join" in t:
+    if "approximated as left join" in t or "referential join converted" in t \
+            or "fan out" in t or "join test" in t:
         return "結合セマンティクス"
     if "verify" in t or "needs confirmation" in t or "ilike" in t:
         return "要検証の変換"

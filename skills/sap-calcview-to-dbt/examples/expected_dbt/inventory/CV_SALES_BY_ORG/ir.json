@@ -231,7 +231,10 @@
         "joinType": "leftOuter",
         "joinAttributes": [
           "VBELN"
-        ]
+        ],
+        "cardinality": null,
+        "cardinalityLeft": null,
+        "cardinalityRight": null
       },
       "aggregation": null,
       "union": null,
@@ -518,6 +521,7 @@
       {
         "id": "VKORG",
         "key": true,
+        "dataType": null,
         "order": "1",
         "keyMapping": {
           "columnObjectName": "Rank_Top",
@@ -527,6 +531,7 @@
       {
         "id": "MATNR",
         "key": false,
+        "dataType": null,
         "order": "2",
         "keyMapping": {
           "columnObjectName": "Rank_Top",
@@ -536,6 +541,7 @@
       {
         "id": "SOURCE_KBN",
         "key": false,
+        "dataType": null,
         "order": "3",
         "keyMapping": {
           "columnObjectName": "Rank_Top",

@@ -34,7 +34,11 @@ JOIN_TYPES = {
     "rightouter": "right outer join",
     "fullouter": "full outer join",
     "text": "left join",
-    "referential": "left join",
+    # Referential joins behave like an inner join when executed (SAP
+    # semantics); their only extra behaviour is join pruning when no
+    # right-side column is requested, which a fixed-output model cannot
+    # reproduce and does not need to (spec 5.2, v0.8.0).
+    "referential": "inner join",
 }
 AGG_FUNCS = {"sum", "min", "max", "count", "avg"}
 
@@ -205,9 +209,19 @@ class Generator:
         if jt is None:
             self.todo(node["id"], f"unknown joinType {jt_raw}; inner join used")
             jt = "inner join"
-        if jt_raw.lower() in ("text", "referential"):
+        if jt_raw.lower() == "text":
             self.todo(node["id"], f"{jt_raw} join approximated as left join; "
-                                  "language/referential semantics are manual (spec 5.2)")
+                                  "language semantics are manual (spec 5.2)")
+        if jt_raw.lower() == "referential":
+            self.todo(node["id"], "referential join converted as inner join; "
+                                  "assumes referential integrity holds in the "
+                                  "landed data — verify with the relationships "
+                                  "test generated from the join cardinality "
+                                  "(spec 5.2 / 11.2)")
+        if (join.get("cardinalityRight") == "N"):
+            self.todo(node["id"], f"cardinality {join.get('cardinality')}: "
+                                  "right side is N, join can fan out and "
+                                  "duplicate measures; verify (spec 5.2)")
         conds = []
         for ja in join.get("joinAttributes") or []:
             lm = self.find_mapping(node, left["node"], ja)

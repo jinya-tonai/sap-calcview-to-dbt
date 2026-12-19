@@ -1,0 +1,31 @@
+version: 2
+
+models:
+  - name: sales_order_worklist
+    description: 'SALES_ORDER_WORKLIST'
+    access: public
+    group: calcview_generated
+    # composite key ['SALESORDERID', 'SALESORDERITEM']: uniqueness is tested by dbt_utils.unique_combination_of_columns on SALESORDERID (spec 11.3)
+    columns:
+      - name: 'SALESORDERID'
+        description: 'Sales Order ID'
+        tests:
+          - dbt_utils.unique_combination_of_columns:
+              combination_of_columns:
+                - SALESORDERID
+                - SALESORDERITEM
+      - name: 'PARTNERID'
+      - name: 'LIFECYCLESTATUS'
+      - name: 'CURRENCY'
+      - name: 'GROSSAMOUNT'
+      - name: 'SALESORDERITEM'
+      - name: 'PRODUCTID'
+      - name: 'QUANTITY'
+      - name: 'QUANTITYUNIT'
+      - name: 'TYPECODE'
+      - name: 'CATEGORY'
+      - name: 'PRODUCTNAME'
+      - name: 'PRODUCTDESC'
+      - name: 'COMPANYNAME'
+      - name: 'CITY'
+      - name: 'POSTALCODE'

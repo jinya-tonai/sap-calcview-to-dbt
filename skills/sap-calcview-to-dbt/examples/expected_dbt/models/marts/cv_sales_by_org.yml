@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: cv_sales_by_org
+    description: 'Sales by org (synthetic BW reproduction target)'
+    access: public
+    group: calcview_generated
+    columns:
+      - name: 'VKORG'
+        description: 'Sales Organization'
+        tests:
+          - unique
+          - not_null
+      - name: 'MATNR'
+        description: 'Material Number'
+      - name: 'SOURCE_KBN'
+      - name: 'GROSS_PER_ITEM'
+      - name: 'GROSS'

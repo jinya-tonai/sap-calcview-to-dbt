@@ -149,7 +149,8 @@ Calculation:scenario
       ],
       "filter": null,                       // { "expression": "..." }
       "join": { "joinType": "inner", "joinAttributes": ["SALESORDERID"],
-                "cardinality": null },
+                "cardinality": "CN_1", "cardinalityLeft": "N",
+                "cardinalityRight": "1" },
       "aggregation": null,                  // AggregationView用
       "union": null,                        // UnionView用
       "rank": null                          // RankView用
@@ -237,8 +238,9 @@ Calculation:scenario
 | `rightOuter` | `right outer join` |
 | `fullOuter` | `full outer join` |
 | `text`（テキスト結合） | 原則 `left join` + 言語条件。言語（SPRAS等）の確定方法が案件依存のため **手作業フラグ** |
-| referential（参照結合） | `left join`。参照整合が前提の最適化はSnowflake側では行わず、結果一致を優先 |
+| referential（参照結合） | `inner join`（v0.8.0で変更、旧: `left join`）。参照結合は実行されれば inner join として振る舞うのがSAPの定義であり、固有の挙動は「右側の列が要求されなければ結合自体を省略できる（join pruning）」点だけにある。生成モデルはノードの出力列を固定するため pruning の再現は不要で、inner 化が忠実再現に近い。前提である参照整合が着地データで崩れていれば inner は左の行を落とすため、生成SQLにTODOを残し、§11.2 の relationships テスト候補で整合を検証する |
 
+- **cardinality**（v0.8.0で取込み）: JoinView要素の `cardinality` 属性（XS classic形式は `C<左>_<右>`、例: `CN_1` = 左N・右1、`C1_N`、`CN_N`）をパースし、IR の `join.cardinality / cardinalityLeft / cardinalityRight` と `nodes.csv` の `join_cardinality*` 列に出す。用途は3つに限る: (1) 右側が `N` の場合はファンアウト（メジャーの二重計上）リスクとしてTODO＋unsupportedに挙げる、(2) 片側が `1` の場合はその側の結合キーへの unique テスト候補、(3) referential の場合は relationships テスト候補（§11.2）。cardinality はXML上のモデリング主張であって実データの証明ではないので、結合種別の決定には使わない。
 - 結合条件は `<joinAttribute name="…"/>` の列挙を `on a.<col> = b.<col>` の AND 結合にする。左右で名前が違う場合は各入力の mapping から実カラムを解決する。
 - 結合ノードに filter がある場合は `where`（outer join の場合は条件の置き場所で結果が変わるため、XMLの意図が on か where か判断できないものは TODO フラグを立てる）。
 - Star Join（ディメンションCVとの結合束）も JoinView の連続として処理する。専用最適化はしない。
@@ -431,19 +433,22 @@ Calculation:scenario
 ```
 models/
 ├─ sap_bw_repro/
-│  ├─ _sources.yml            … RAW着地テーブル（CDS単位）
+│  ├─ _sources.yml            … RAW着地テーブル（CDS単位）。RAW層のymlはこれだけ
 │  ├─ staging/
-│  │   └─ stg_<datasource>.sql   … 着地テーブルのリネーム/型確定/クライアント絞り込みのみ
+│  │   ├─ stg_<source>__<table>.sql   … source CTE → renamed CTE（リネーム/型確定/クライアント絞り込みは renamed のみ）
+│  │   └─ stg_<source>__<table>.yml   … モデル別yml（テストが付くカラムのみ記載）
 │  ├─ intermediate/
-│  │   └─ int_<cv>__<node>.sql   … ノード単位（§10.2 の判断でモデル化する場合）
+│  │   ├─ int_<cv>__<node>.sql   … ノード単位（§10.2 の判断でモデル化する場合）
+│  │   └─ int_<cv>__<node>.yml   … モデル別yml（ノード出力カラム＋テスト）
 │  └─ marts/
-│      └─ <cv_name>.sql          … 最終モデル（logicalModel準拠）
-│      └─ <cv_name>.yml          … カラム説明（descriptions由来）、テスト
+│      ├─ <cv_name>.sql          … 最終モデル（logicalModel準拠）
+│      └─ <cv_name>.yml          … モデル別yml（logicalModelカラム＋キーテスト＋結合テスト）
 inventory/                        … §2 の棚卸し成果物
 mapping/                          … §4 のマッピング表
 ```
 
 - 命名は、開発中のTROCCO向けdbtパッケージ（Fivetranのdbtパッケージの命名に倣う方針）と矛盾しないよう `stg_ / int_` 接頭辞を使う。
+- ymlはレイヤ別集約ではなく**モデル別**（v0.9.0）。全モデルが自分の `<モデル>.yml` を `.sql` の隣に持ち、カラムとテストはそこに集約する。RAW層（sources）だけは `_sources.yml` のみで、モデル別ymlは作らない。
 - カラム説明はXMLの `descriptions`（defaultDescription）を yml に流し込む。
 
 ### 10.2 ノードの粒度（既定ルール）
@@ -466,10 +471,33 @@ mapping/                          … §4 のマッピング表
 変換の正しさは「突合」で担保する。生成して終わりにしない。
 
 1. **件数・合計突合モデル**: BW/HANA側の出力（キー × 期間） vs Snowflakeマートで、件数と主要メジャーの合計を比較する dbt モデルを用意し、差分が0でない行を出す。
-2. **dbtテスト**: logicalModel の `key="true"` 属性 → `unique` / `not_null`。参照結合先 → `relationships`（候補として生成、採否は人）。
+2. **dbtテスト**: logicalModel の `key="true"` 属性 → `unique` / `not_null`。結合の cardinality と referential から導くテストは、対象モデルの**モデル別 yml**（`<モデル>.yml`、v0.9.0で集約ymlから変更）に直接生成する: 片側 `1` → その側の結合キーに `unique`、referential → 左キーから右キーへの `relationships`。cardinality はモデリング主張であり実データの証明ではないため、これらのテストは `severity: warn` で入れる（キーテストは error のまま）。結合入力がCTEや未マッピングでモデルに解決できない場合と複合キーの場合は、テストを生成せずTODOとして `ISSUES.md`（結合セマンティクス区分）に残す（複合キーは `unique_combination_of_columns` を手で検討）。
 3. **式の単体確認**: 計算列は代表キー数件についてBW側表示値とSnowflake側計算値を並べる確認クエリを棚卸しに添付する。特に符号・起点がズレやすいもの（`daysbetween` の向き、`weekday` の起点、`rounddown` の負数）は必須確認項目とする。
 4. **コンパイル検証**: 生成SQLがSnowflake方言としてパースできること（sqlglot等での構文検証 → 可能なら `dbt compile`）。
 5. **ゴールデンテスト**: 公開サンプル（openSAP の `SALES_ORDER_WORKLIST`、Join×3構成）を固定フィクスチャにし、パーサ/IRの回帰テストに使う。
+
+### 11.3 dbtベストプラクティス適用（v0.10.0）
+
+公式ガイド（`how-we-structure` / `how-we-style`）との突き合わせ結果。生成器側で完結するものは実装し、再現忠実度と衝突するものは意図的相違として明記する。
+
+実装済み:
+
+- **レイヤ別 `+schema`**: `dbt_project.yml` で層ごとにウェアハウススキーマを分ける（既定は層ディレクトリ名、プロファイルの各層 `schema` で上書き可。`materialized` も同様に上書き可）。
+- **ガバナンス**: 全生成モデルに `group`（既定 `calcview_generated`、`models/_groups.yml` で定義）と `access`（staging/intermediate は `private`、mart は `public`）を付ける。
+- **import CTE**: dbt生成では全ての `ref()` をファイル先頭の import CTE（参照先モデル名そのまま）に集約し、ノードCTEはその名前を参照する。staging は `source` CTE → `renamed` CTE の形（リネーム/型キャスト/クライアント絞り込みは renamed が唯一の場所）。
+- **staging 命名**: `stg_<source>__<table>`（source名はプロファイル `landing.source_name`、既定 `sap_raw`）。
+- **カラムメタデータ**: yml のカラムに `description` と `data_type` を出す。description は XML の説明が無い場合に **SAP標準フィールドの論理名（英語）** の内蔵辞書（`SAP_FIELD_NAMES`）で補う（VBELN = Sales Document Number 等。辞書に無い項目は推測で埋めず空のまま）。data_type は XML の宣言型を Snowflake 型へ写像したもの（型の正は着地側、§4。文書化目的）。
+- **モデル契約**: プロファイル `dbt_layers.contracts: enforced` かつ全カラムの型が判明している mart にだけ `contract: enforced: true` を付ける。
+- **複合キー**: mart の複合キーは `dbt_utils.unique_combination_of_columns` テストを実際に生成する（`packages.yml` に dbt_utils を同梱）。
+- **sources の freshness**: プロファイル `landing.loaded_at_field` が設定されている場合のみ、`_sources.yml` に `loaded_at_field` と freshness（既定 warn 24h / error 48h、プロファイルで変更可）を出す。あわせて source に description を付ける。
+- **`.sqlfluff` 同梱**: 生成器のスタイル（snowflake方言、小文字キーワード/関数、4スペース）に合わせた設定をプロジェクト直下に出す。案件側に既存設定がある場合はそちらを正とする（§10 の手順）。
+
+意図的相違（直さない）:
+
+- カラム名の大文字保持・モデル名＝元ビュー名（BW突合のトレーサビリティ、§13-2）。CTE名＝元ノード名も同じ理由。
+- `right outer join` の忠実出力、最終selectの明示列挙（logicalModel再現、§5.6）、group by のカラム名列挙（列順変更への頑健性）。
+- yml はフォルダ集約ではなくモデル別（v0.9.0 の決定）。
+- Semantic Layer の semantic model 生成は未対応（logicalModel の baseMeasures は対応付け可能だが、時間次元の特定が要るため将来候補）。
 
 ---
 
@@ -537,6 +565,7 @@ HANACV2SQLは 1 credit = $0.50、ノード数帯域で 10〜40 credits（= $5〜
 | `calculatedViewAttributes/…/formula` | 計算列の式 | §7 |
 | `filter/expression` | ノードのフィルタ式 | where化 |
 | `joinAttribute@name` | 結合キー | §5.2 |
+| `calculationView@cardinality` | 結合のカーディナリティ（`CN_1` 等） | §5.2（テスト候補とファンアウト警告に使用） |
 | `logicalModel@id` | 最上位ノード名 | 最終モデルの元 |
 | `logicalModel/attributes/attribute@key, keyMapping` | 属性とキー | 最終select + テスト候補 |
 | `logicalModel/baseMeasures/measure@aggregationType, measureMapping` | メジャーと既定集計 | §5.6（再集計しない点に注意） |
