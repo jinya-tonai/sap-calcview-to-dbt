@@ -31,7 +31,9 @@ def local(t): return t.rsplit("}", 1)[-1]
 
 def short(x):
     """'pkg::NAME' / '/pkg/calculationviews/NAME' -> 'NAME'"""
-    return x.rsplit("/", 1)[-1].rsplit("::", 1)[-1]
+    name = x.rsplit("/", 1)[-1].rsplit("::", 1)[-1]
+    # the name becomes a file name: keep word chars, '.' and '-' only, and no leading dots ('..')
+    return re.sub(r"[^\w.-]+", "_", name).lstrip(".") or "view"
 
 
 def collect(src: Path):
@@ -448,10 +450,10 @@ def to_drawio(root_id, nodes, edges):
         cells.append(f'<mxCell id="lg{i}" value="" style="{sty}" vertex="1" parent="1"><mxGeometry x="{X0}" y="{ly + i * 26:.0f}" width="40" height="16" as="geometry"/></mxCell>')
         cells.append(f'<mxCell id="lt{i}" value={quoteattr(txt)} style="text;html=1;align=left;verticalAlign=middle;fontSize=11;" vertex="1" parent="1">'
                      f'<mxGeometry x="{X0 + 50}" y="{ly + i * 26:.0f}" width="520" height="16" as="geometry"/></mxCell>')
-    return ('<mxfile host="app.diagrams.net" agent="Claude" version="21.0.0"><diagram name="%s" id="dfd"><mxGraphModel dx="1200" dy="800" grid="1" '
+    return ('<mxfile host="app.diagrams.net" agent="Claude" version="21.0.0"><diagram name=%s id="dfd"><mxGraphModel dx="1200" dy="800" grid="1" '
             'gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" '
             'math="0" shadow="0" darkMode="0"><root><mxCell id="0"/><mxCell id="1" parent="0"/>%s</root></mxGraphModel></diagram></mxfile>'
-            % (root_id, "".join(cells)))
+            % (quoteattr(root_id), "".join(cells)))
 
 
 def generate(files, out: Path, only=None):
