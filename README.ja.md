@@ -132,6 +132,7 @@ dbt_project/
 ├─ dbt_project.yml
 ├─ ISSUES.md               … TODO・未対応項目を集約した課題一覧（チェックボックス形式）
 ├─ inventory/              … ビューごとの棚卸し（チーム共有用）
+├─ dfd/<view>.drawio       … ビューごとのデータフロー図（draw.io で開く。不要なら --no-dfd）
 └─ models/
    ├─ _sources.yml          … 着地テーブル（マッピング表から）
    ├─ staging/stg_*.sql     … 着地テーブルごとのパススルーモデル
@@ -222,7 +223,7 @@ Graphical（TREE_BASED）Calculation View です。Script-based は
 skills/sap-calcview-to-dbt/
 ├─ SKILL.md                … スキル定義（Claude Code が読む）
 ├─ scripts/                … パーサ、SQL 生成、dbt プロジェクト生成、
-│                            式変換（Python 標準ライブラリのみ）
+│                            DFD（draw.io）生成、式変換（Python 標準ライブラリのみ）
 ├─ references/             … 変換仕様と
 │                            プロジェクトプロファイル雛形
 └─ examples/               … フィクスチャ＋期待サマリー・SQL スナップショット

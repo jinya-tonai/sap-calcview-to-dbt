@@ -3,7 +3,7 @@ name: sap-calcview-to-dbt
 description: Parse SAP HANA Graphical Calculation View XML (calculation.xml / .hdbcalculationview exported from HANA Studio) into an intermediate representation and a full inventory — node list, data sources, column-level lineage, expressions, variables/input parameters, and unsupported/manual items — and generate Snowflake SQL (one CTE per node) from it, as the first steps of reproducing SAP BW/HANA calculation-view logic as dbt models on Snowflake. Use when the user provides or mentions a calculation view XML, asks what a calculation view contains or depends on, wants it converted to SQL/dbt, or plans a HANA/BW to Snowflake+dbt migration. All processing is local and deterministic; never upload calculation view XML to external converter services.
 license: MIT
 metadata:
-  version: "0.10.0"
+  version: "0.11.0"
 ---
 
 # SAP Calculation View → dbt（棚卸し）
@@ -80,6 +80,7 @@ HANA Studio等から抜いた Graphical Calculation View の XML を、Snowflake
    - カラムの `description` は、XMLに説明が無い場合に **SAP標準フィールドの論理名（英語）** を内蔵辞書で補う（VBELN = Sales Document Number、VKORG = Sales Organization 等、大半のSAPカラムはこれで埋まる）。辞書に無い項目は推測で埋めず空のままにする。
    - 結合カーディナリティ（片側 `1` → その側の結合キーに unique）と referential 結合（左キー→右キーの relationships）から導いたテストは、対象モデルのモデル別ymlへ `severity: warn` で直接入れる（v0.9.0、仕様 §11.2）。モデルに解決できない結合（CTE入力・複合キー）はテストを生成せず、TODOとして `ISSUES.md` に残す。referential 結合は v0.8.0 から `inner join` に変換する（仕様 §5.2）。
    - あわせて、プロジェクト直下の `inventory/`（プロファイルの `outputs.inventory_out`）にビューごとの棚卸し一式を同梱する。チーム共有が目的なので、dbt プロジェクトと一緒にコミットされる前提で扱う。
+   - `dfd/<ビュー>.drawio`（v0.11.0）も一緒に出す。ビューごとのデータフロー図（DFD）で、ルートビューから源泉テーブルまで参照元を再帰的に遡り、JOIN（キーと結合型）・UNION ALL・フィルタ付き Projection（抽出）・集計を内部処理として描く。右端がルートビューで、左へ遡るほど上流。SCRIPT_BASED は黄色で示し、`FROM/JOIN` を書かれた順の JOIN 連鎖として描く（サブクエリ内部・カンマ結合は図に出ない）。入力に無いビュー参照は赤の破線で「XML not found」と出る（図のラベルは英語）ので、**あれば必ず報告する**（レポートの `dfdMissingViews`）。不要なら `--no-dfd`。単体実行は `python3 <このスキルのフォルダ>/scripts/calcview_to_dfd.py <XMLファイル or フォルダ> [--view ビュー名] --out dfd`。draw.io での実描画は自動確認していないので、開いて読みにくければ draw-io スキルで手直しする。
    - プロジェクト直下に `ISSUES.md` も生成する。全ビューの TODO と未対応項目を区分別の件数サマリー＋ビュー別のチェックボックス形式で集約した課題一覧で、人間が読んで担当・対応を決めるためのもの。生成物なので手で編集せず、原因側を直して再生成する。各課題には対応する inventory ファイルへの参照が付き、未知の関数のような CSV で数えられる項目は CSV 側を正として生成する（ISSUES.md と CSV で件数が食い違わないように）。
    - レイヤ名・接頭辞・着地先・INT分割ルールはプロジェクトプロファイルに従う。プロファイルの `node_count > N` ルールに当たるビューはノードを `intermediate/int_<ビュー>__<ノード>` に切り出す。
    - 配線は `ref()` / `source()` で行い、参照先が実在するか（dangling ref が無いか）を生成後に確認する。生成 SQL は Jinja をスタブ化して sqlglot でパース検証できる。

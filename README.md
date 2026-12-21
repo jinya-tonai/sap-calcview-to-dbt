@@ -135,6 +135,7 @@ dbt_project/
 ├─ dbt_project.yml
 ├─ ISSUES.md               … all TODOs / manual items as one checkbox backlog
 ├─ inventory/              … per-view inventory (shared with the team)
+├─ dfd/<view>.drawio       … data flow diagram per view (open in draw.io; --no-dfd to skip)
 └─ models/
    ├─ _sources.yml          … landed tables (from the mapping table)
    ├─ staging/stg_*.sql     … one passthrough model per landed table
@@ -226,7 +227,8 @@ flagged as manual items rather than approximated.
 skills/sap-calcview-to-dbt/
 ├─ SKILL.md                … skill definition (read by Claude Code)
 ├─ scripts/                … parser, SQL generator, dbt project generator,
-│                            expression translator (Python stdlib only)
+│                            DFD (draw.io) generator, expression translator
+│                            (Python stdlib only)
 ├─ references/             … the conversion spec
 │                            and the project profile template
 └─ examples/               … fixtures + expected summaries / SQL snapshots
