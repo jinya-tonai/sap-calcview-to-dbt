@@ -40,10 +40,6 @@ logic has to be reproduced as dbt models.
   reviewable files (mapping table, project profile, inventory), not in
   an AI's one-off answer.
 
-Design: [skills/sap-calcview-to-dbt/references/hanacv2sql-reproduction-spec.md](skills/sap-calcview-to-dbt/references/hanacv2sql-reproduction-spec.md)
-(a reproduction spec of the HANACV2SQL conversion pipeline, adapted to a
-TROCCO → Snowflake → dbt stack).
-
 ## How it compares
 
 | | sap-calcview-to-dbt | Typical SaaS converters |
@@ -166,7 +162,7 @@ output/<VIEW_NAME>/
 `skills/sap-calcview-to-dbt/examples/` contains two fixtures:
 
 - `SALES_ORDER_WORKLIST.hdbcalculationview` — a faithful reconstruction of
-  the public openSAP sample (3 joins, 4 data sources, 16 output columns).
+  a sample view (3 joins, 4 data sources, 16 output columns).
   Lineage resolves **16/16** columns back to their origin tables, including
   renames (`PRODUCTDESC ← PRODUCT_DESCRIPTION`).
 - `SYNTHETIC_ALL_NODES.hdbcalculationview` — a synthetic view covering all
@@ -231,7 +227,7 @@ skills/sap-calcview-to-dbt/
 ├─ SKILL.md                … skill definition (read by Claude Code)
 ├─ scripts/                … parser, SQL generator, dbt project generator,
 │                            expression translator (Python stdlib only)
-├─ references/             … the reproduction spec (design source of truth)
+├─ references/             … the conversion spec
 │                            and the project profile template
 └─ examples/               … fixtures + expected summaries / SQL snapshots
 ```

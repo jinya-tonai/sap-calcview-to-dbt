@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Calculation View IR -> Snowflake SQL (CTE per node).
 
-Implements sections 5-7 of references/hanacv2sql-reproduction-spec.md:
+Implements sections 5-7 of references/conversion-spec.md:
 each node becomes one CTE in dependency order; the final SELECT follows
 the logicalModel (section 5.6 — base measures are projected, never
 re-aggregated). Unconvertible elements are emitted as TODO comments,

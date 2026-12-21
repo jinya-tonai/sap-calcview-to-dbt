@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Fixture reconstructed from the public openSAP sample
-     com.sap.openSAP.hana5.example / SALES_ORDER_WORKLIST.hdbcalculationview
-     (GitHub, commit 46a9098). Structure, ids, mappings and join attributes
-     follow the original; whitespace/descriptions condensed. -->
+<!-- Sample fixture. Structure, ids, mappings and join attributes
+     as in the sample view; whitespace/descriptions condensed. -->
 <Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="sap.hana.democontent.epm.models::SALES_ORDER_WORKLIST" applyPrivilegeType="NONE" dataCategory="DEFAULT" dimensionType="" schemaVersion="3.0" defaultClient="$$client$$" visibility="internal" outputViewType="Projection" calculationScenarioType="TREE_BASED" enforceSqlExecution="false">
   <descriptions defaultDescription="SALES_ORDER_WORKLIST"/>
   <localVariables/>

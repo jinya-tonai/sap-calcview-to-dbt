@@ -14,10 +14,10 @@ HANA Studio等から抜いた Graphical Calculation View の XML を、Snowflake
 
 ## 原則
 
-- **ローカル完結。** クライアントの calculation.xml を外部SaaS（HANACV2SQL等）にアップロードしない。変換可否の判断材料が要る場合も、XMLそのものではなく構造の要約だけを扱う。同梱スクリプトは Python 標準ライブラリのみで、ネットワーク通信は一切行わず、読み書きはローカルファイルのみ（Scripts are Python standard-library only, make no network calls, and read/write only local files the user points them at）。
+- **ローカル完結。** クライアントの calculation.xml を外部SaaSにアップロードしない。変換可否の判断材料が要る場合も、XMLそのものではなく構造の要約だけを扱う。同梱スクリプトは Python 標準ライブラリのみで、ネットワーク通信は一切行わず、読み書きはローカルファイルのみ（Scripts are Python standard-library only, make no network calls, and read/write only local files the user points them at）。
 - **決定的処理。** パーサはテンプレート変換のみで、LLMに構造解釈をさせない。
 - **黙って落とさない。** 変換できない要素・解決できない参照は `unsupported.md` と IR の `extras` に必ず残す。
-- **データ型の正は着地側。** HANA側の宣言ではなく、TROCCO等で着地した側（CDS OData `$metadata` 等）を正とする（詳細は `references/` の再現仕様 §4）。
+- **データ型の正は着地側。** HANA側の宣言ではなく、TROCCO等で着地した側（CDS OData `$metadata` 等）を正とする（詳細は `references/` の変換仕様 §4）。
 - **棚卸しはチーム共有物。** inventory は個人の手元で完結させず、プロジェクトの共有場所（既定では生成した dbt プロジェクト内の `inventory/`）に置く。変換判断の誤りに気づいたら、共有ファイル（mapping.csv、プロファイル、inventory）側を直して再生成し、変更が他のメンバーに見える形にする。
 
 ## プロジェクトプロファイル（最初に聞く）
@@ -89,8 +89,8 @@ HANA Studio等から抜いた Graphical Calculation View の XML を、Snowflake
 
 ## リファレンス
 
-- 設計の正本は `references/hanacv2sql-reproduction-spec.md`（HANACV2SQL再現仕様）。ノード変換ルール・式辞書・検証仕様・未対応範囲はすべてここに従う。
-- `examples/` にフィクスチャ2本（公開openSAPサンプルの再構成、全ノード種別を網羅した合成XML）と期待値（`examples/expected/` のサマリー＋生成SQLスナップショット）がある。パーサ／生成器を変更したら両フィクスチャで再実行し、期待値と一致するか確認する。
+- 変換ルール・式辞書・検証仕様・未対応範囲は `references/conversion-spec.md`（変換仕様）に従う。
+- `examples/` にフィクスチャ2本（サンプルビューの再構成、全ノード種別を網羅した合成XML）と期待値（`examples/expected/` のサマリー＋生成SQLスナップショット）がある。パーサ／生成器を変更したら両フィクスチャで再実行し、期待値と一致するか確認する。
 
 ## 既知の制限
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """HANA calculation-engine expression -> Snowflake expression translator.
 
-Implements section 7 of references/hanacv2sql-reproduction-spec.md.
+Implements section 7 of references/conversion-spec.md.
 Deterministic, token-level rewriting only:
 - string literals and quoted identifiers are never touched,
 - $$VAR$$ placeholders become dbt var() calls (spec section 6.1 default),

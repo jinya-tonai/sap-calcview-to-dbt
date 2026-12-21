@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SAP HANA Graphical Calculation View XML -> IR + inventory.
 
-Implements sections 2-3 of hanacv2sql-reproduction-spec.md:
+Implements sections 2-3 of conversion-spec.md:
 parse calculation.xml (.calculationview / .hdbcalculationview) into an
 intermediate representation (ir.json) and inventory files
 (nodes / datasources / lineage / expressions / variables CSVs,

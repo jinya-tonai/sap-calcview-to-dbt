@@ -39,10 +39,6 @@ dbt モデルとして再現するためのツールです。
   得られます。移行の判断は、AI の一回限りの回答ではなく、レビュー可能な
   ファイル（マッピング表、プロジェクトプロファイル、棚卸し）に残ります。
 
-設計: [skills/sap-calcview-to-dbt/references/hanacv2sql-reproduction-spec.md](skills/sap-calcview-to-dbt/references/hanacv2sql-reproduction-spec.md)
-（HANACV2SQL の変換パイプラインを TROCCO → Snowflake → dbt 構成向けに
-再現した仕様書。日本語）
-
 ## SaaS 変換ツールとの違い
 
 | | sap-calcview-to-dbt | 一般的な SaaS 変換ツール |
@@ -162,8 +158,7 @@ output/<ビュー名>/
 
 `skills/sap-calcview-to-dbt/examples/` にフィクスチャが 2 本あります。
 
-- `SALES_ORDER_WORKLIST.hdbcalculationview` — 公開されている openSAP
-  サンプルを忠実に再構成したもの（Join × 3、データソース × 4、出力
+- `SALES_ORDER_WORKLIST.hdbcalculationview` — サンプルビューを忠実に再構成したもの（Join × 3、データソース × 4、出力
   16 カラム）。リネージは **16/16** が元テーブルまで解決します
   （`PRODUCTDESC ← PRODUCT_DESCRIPTION` のようなリネームを含む）。
 - `SYNTHETIC_ALL_NODES.hdbcalculationview` — 全ノード種別を網羅した
@@ -228,7 +223,7 @@ skills/sap-calcview-to-dbt/
 ├─ SKILL.md                … スキル定義（Claude Code が読む）
 ├─ scripts/                … パーサ、SQL 生成、dbt プロジェクト生成、
 │                            式変換（Python 標準ライブラリのみ）
-├─ references/             … 再現仕様（設計の正本）と
+├─ references/             … 変換仕様と
 │                            プロジェクトプロファイル雛形
 └─ examples/               … フィクスチャ＋期待サマリー・SQL スナップショット
 ```

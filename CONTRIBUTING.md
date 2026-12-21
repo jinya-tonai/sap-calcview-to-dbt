@@ -7,7 +7,7 @@ XML into an inventory and Snowflake SQL, deterministically and locally.
 ## Ground rules
 
 - **Never commit a real client's calculation view XML.** Fixtures must be
-  public samples (e.g. openSAP) or synthetic files you created. If you
+  public samples or synthetic files you created. If you
   want to share a real-world structure, reduce it to a minimal synthetic
   example with invented table/column names first.
 - **Deterministic only.** Conversion logic must be template/rule based.
