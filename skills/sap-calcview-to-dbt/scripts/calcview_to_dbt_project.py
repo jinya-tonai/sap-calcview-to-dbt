@@ -27,9 +27,12 @@ the run reports that. Table/view wiring comes from the mapping CSV
 (same file as calcview_to_sql.py; the optional `kind` column distinguishes landed
 tables from in-corpus view references).
 
+A DFD (draw.io) per view is written to dfd/<view>.drawio next to the
+project (calcview_to_dfd.py); pass --no-dfd to skip it.
+
 Usage:
   python3 calcview_to_dbt_project.py <xml-or-dir> --out dbt_project \
-      [--mapping mapping.csv] [--profile project_profile.yaml]
+      [--mapping mapping.csv] [--profile project_profile.yaml] [--no-dfd]
 """
 from __future__ import annotations
 
@@ -43,6 +46,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from calcview_parser import parse, slugify, process as write_inventory  # noqa: E402
 from calcview_to_sql import Generator, snake, qident  # noqa: E402
+from calcview_to_dfd import generate as generate_dfd  # noqa: E402
 
 DEFAULT_PROFILE = {
     "outputs": {"parser_out": "output", "sql_out": "output_sql",
@@ -990,6 +994,9 @@ def main() -> int:
                     help="project_profile.yaml (outputs, landing, dbt "
                          "layers, layer split, lint, conventions); when "
                          "omitted, generic dummy defaults apply")
+    ap.add_argument("--no-dfd", action="store_true",
+                    help="skip the DFD (<out>/dfd/<view>.drawio) that is "
+                         "generated alongside the project")
     args = ap.parse_args()
     src = Path(args.input)
     files: list[Path] = []
@@ -1008,6 +1015,12 @@ def main() -> int:
                            load_mapping_rows(Path(args.mapping)
                                              if args.mapping else None),
                            profile, bool(args.profile))
+    if not args.no_dfd:
+        dfd = generate_dfd(files, out_dir / "dfd")
+        report["dfdDir"] = "dfd"
+        report["dfdFiles"] = [r["file"] for r in dfd]
+        report["dfdMissingViews"] = sorted({m for r in dfd
+                                            for m in r["missing"]})
     print(json.dumps(report, ensure_ascii=False))
     return 0
 
